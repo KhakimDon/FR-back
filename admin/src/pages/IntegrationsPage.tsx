@@ -1,5 +1,15 @@
 import { useEffect, useRef, useState } from "react"
-import { Blocks, Plus, Trash2, RefreshCw, Loader2, Pencil, Upload } from "lucide-react"
+import {
+  Blocks,
+  Plus,
+  Trash2,
+  RefreshCw,
+  Loader2,
+  Pencil,
+  Upload,
+  CheckCircle2,
+  AlertTriangle,
+} from "lucide-react"
 import { toast } from "sonner"
 
 import { Button } from "@/components/ui/button"
@@ -28,7 +38,9 @@ import {
   createIntegration,
   updateIntegration,
   deleteIntegration,
+  fetchIntegrationsHealth,
   type Integration,
+  type IntegrationHealth,
 } from "@/lib/api"
 
 const MAX_LOGO_BYTES = 1.5 * 1024 * 1024 // 1.5 MB
@@ -203,16 +215,74 @@ function IntegrationFormDialog({
   )
 }
 
+function HealthStatus({
+  health,
+  loading,
+}: {
+  health?: IntegrationHealth
+  loading: boolean
+}) {
+  if (!health) {
+    return loading ? (
+      <span className="flex items-center gap-1 text-xs text-muted-foreground">
+        <Loader2 className="size-3 animate-spin" /> проверка…
+      </span>
+    ) : null
+  }
+  switch (health.status) {
+    case "ok":
+      return (
+        <span className="flex items-center gap-1 text-xs font-medium text-emerald-600">
+          <CheckCircle2 className="size-3.5" /> Подключено
+        </span>
+      )
+    case "token_expired":
+      return (
+        <span className="flex items-center gap-1 text-xs font-medium text-amber-600">
+          <AlertTriangle className="size-3.5" /> Нужно обновить токен
+        </span>
+      )
+    case "no_adapter":
+      return <span className="text-xs text-muted-foreground">Витрина (нет адаптера)</span>
+    case "error":
+      return (
+        <span
+          className="flex items-center gap-1 text-xs font-medium text-red-600"
+          title={health.detail ?? undefined}
+        >
+          <AlertTriangle className="size-3.5" /> Ошибка связи
+        </span>
+      )
+    default:
+      return null
+  }
+}
+
 export function IntegrationsPage() {
   const [items, setItems] = useState<Integration[]>([])
   const [loading, setLoading] = useState(true)
   const [addOpen, setAddOpen] = useState(false)
   const [editing, setEditing] = useState<Integration | null>(null)
+  const [health, setHealth] = useState<Record<string, IntegrationHealth>>({})
+  const [healthLoading, setHealthLoading] = useState(false)
+
+  async function loadHealth() {
+    setHealthLoading(true)
+    try {
+      const arr = await fetchIntegrationsHealth()
+      setHealth(Object.fromEntries(arr.map((h) => [h.integration_id, h])))
+    } catch {
+      // status indicator is best-effort; ignore failures
+    } finally {
+      setHealthLoading(false)
+    }
+  }
 
   async function load() {
     setLoading(true)
     try {
       setItems(await fetchIntegrations())
+      loadHealth()
     } catch {
       toast.error("Не удалось загрузить интеграции")
     } finally {
@@ -291,9 +361,14 @@ export function IntegrationsPage() {
                   <Logo name={it.name} logo={it.logo_url} />
                   <div className="min-w-0 flex-1">
                     <div className="truncate font-semibold">{it.name}</div>
-                    <Badge variant={it.enabled ? "default" : "secondary"} className="mt-1">
-                      {it.enabled ? "Включён" : "Отключён"}
-                    </Badge>
+                    <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1">
+                      <Badge variant={it.enabled ? "default" : "secondary"}>
+                        {it.enabled ? "Включён" : "Отключён"}
+                      </Badge>
+                      {it.enabled && (
+                        <HealthStatus health={health[it.id]} loading={healthLoading} />
+                      )}
+                    </div>
                   </div>
                   <div className="flex flex-col items-center gap-1">
                     <Switch checked={it.enabled} onCheckedChange={(v) => toggle(it, v)} />

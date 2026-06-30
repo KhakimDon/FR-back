@@ -37,6 +37,8 @@ pub struct AppState {
     pub http: reqwest::Client,
     /// Cached Yandex CSRF token, auto-refreshed from cookies. See `yandex`.
     pub csrf: std::sync::Arc<tokio::sync::RwLock<Option<yandex::CsrfCache>>>,
+    /// Cached Uklon token pair, auto-refreshed via refresh_token. See `uklon`.
+    pub uklon_token: std::sync::Arc<tokio::sync::RwLock<Option<uklon::TokenCache>>>,
 }
 
 /// Adds the `bearer_auth` (JWT) security scheme so Swagger shows an "Authorize" button.
@@ -97,6 +99,10 @@ impl Modify for SecurityAddon {
         orders::get_order,
         providers::quotes,
         providers::quote_provider,
+        providers::place_order,
+        providers::order_status,
+        providers::cancel_order,
+        providers::health,
         integrations::list_enabled,
         integrations::list_all,
         integrations::create,
@@ -142,6 +148,12 @@ impl Modify for SecurityAddon {
         providers::QuoteRequest,
         providers::ProviderQuote,
         providers::ProviderTariff,
+        providers::OrderBody,
+        providers::OrderResult,
+        providers::OrderStatusOut,
+        providers::Car,
+        providers::Driver,
+        providers::IntegrationHealth,
         error::ErrorResponse,
     )),
     tags(
@@ -191,6 +203,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         pool,
         http,
         csrf: std::sync::Arc::new(tokio::sync::RwLock::new(None)),
+        uklon_token: std::sync::Arc::new(tokio::sync::RwLock::new(None)),
     };
 
     let app = Router::new()
@@ -234,11 +247,21 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         // provider quotes (public — unified tariffs across all providers)
         .route("/api/providers/quotes", post(providers::quotes))
         .route("/api/providers/:id/quote", post(providers::quote_provider))
+        .route("/api/providers/:id/order", post(providers::place_order))
+        .route(
+            "/api/providers/:id/order/:order_ref",
+            get(providers::order_status),
+        )
+        .route(
+            "/api/providers/:id/order/:order_ref/cancel",
+            post(providers::cancel_order),
+        )
         // admin panel
         .route("/api/admin/login", post(admin::login))
         .route("/api/admin/users", get(admin::list_users))
         .route("/api/admin/users/:id", axum::routing::delete(admin::delete_user))
         .route("/api/admin/orders", get(orders::admin_list_orders))
+        .route("/api/admin/health", get(providers::health))
         .route(
             "/api/admin/integrations",
             get(integrations::list_all).post(integrations::create),

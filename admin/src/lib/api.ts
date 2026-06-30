@@ -139,4 +139,16 @@ export function deleteIntegration(id: string): Promise<void> {
   return request<void>(`/api/admin/integrations/${id}`, { method: "DELETE" })
 }
 
+export interface IntegrationHealth {
+  integration_id: string
+  provider_code: string | null
+  /** ok | token_expired | no_adapter | disabled | error */
+  status: string
+  detail: string | null
+}
+
+export function fetchIntegrationsHealth(): Promise<IntegrationHealth[]> {
+  return request<IntegrationHealth[]>("/api/admin/health")
+}
+
 export { ApiError }
